@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Google Docs → WordPress Clean Paste</title>
+<style>
+  :root { --fg:#111; --bg:#fff; --muted:#666; --acc:#0b5fff; --b:#ddd;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;}
+  header{padding:16px 20px;border-bottom:1px solid var(--b);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0 8px 0 0}
+  main{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px}
+  @media (max-width:1000px){main{grid-template-columns:1fr}}
+  section{border:1px solid var(--b);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;min-height:220px}
+  section h2{margin:0;padding:10px 12px;background:#f7f7f8;border-bottom:1px solid var(--b);font-size:14px}
+  .box{padding:12px;display:flex;flex-direction:column;gap:10px}
+  .paste-area{border:1px dashed var(--b);border-radius:6px;min-height:180px;padding:10px;background:#fff}
+  .paste-area[contenteditable="true"]{outline:none;white-space:normal}
+  .small{color:var(--muted);font-size:12px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input[type="text"], input[type="url"]{width:100%;padding:8px;border:1px solid var(--b);border-radius:6px}
+  textarea.code{width:100%;min-height:220px;font-family:ui-monospace,SFMono-Regular,Consolas,Monaco,monospace;border:1px solid var(--b);border-radius:6px;padding:8px;resize:vertical}
+  .btn{background:var(--acc);color:#fff;border:0;border-radius:6px;padding:8px 12px;cursor:pointer}
+  .btn.secondary{background:#222}
+  .btn.ghost{background:#f1f3f5;color:#111}
+  .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+  label{display:flex;gap:8px;align-items:center}
+  .out{border:1px solid var(--b);border-radius:6px;padding:8px;min-height:220px;background:#fff}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,Monaco,monospace}
+  .warning{color:#b35300}
+</style>
+</head>
+<body>
+<header>
+  <h1>Google Docs → WordPress Clean Paste</h1>
+  <div class="small">Preserves <b>&lt;b&gt;</b>/<b>&lt;strong&gt;</b>, <i>&lt;i&gt;</i>/<i>&lt;em&gt;</i>, and <u>&lt;u&gt;</u> — removes Google junk.</div>
+</header>
+
+<main>
+  <!-- LEFT: INPUT -->
+  <section>
+    <h2>1) Input</h2>
+    <div class="box">
+      <div class="small">A) Paste from Google Docs here (rich paste captured):</div>
+      <div id="paste" class="paste-area" contenteditable="true" spellcheck="false" aria-label="Paste from Google Docs here"></div>
+      <div class="row">
+        <button id="btnUseSelection" class="btn ghost" title="Use current editor content">Use Current Paste</button>
+        <button id="btnClear" class="btn ghost">Clear</button>
+      </div>
+      <hr/>
+      <div class="small">B) Or fetch a Google Doc (via proxy). Share the doc as “Anyone with the link → Viewer”.</div>
+      <input id="docUrl" type="url" placeholder="https://docs.google.com/document/d/{DOC_ID}/edit" />
+      <input id="proxyUrl" type="url" placeholder="Proxy endpoint (e.g., https://your-domain.vercel.app/api/fetch-doc)" />
+      <div class="row">
+        <button id="btnFetch" class="btn">Fetch & Load</button>
+        <span class="small warning">Note: Frontend cannot fetch Google directly due to CORS. Use the provided proxy code below.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: OPTIONS -->
+  <section>
+    <h2>2) Options</h2>
+    <div class="box">
+      <div class="opts">
+        <label><input id="optStripStyles" type="checkbox" checked /> Strip inline styles (but keep b/i/u)</label>
+        <label><input id="optRemoveSpans" type="checkbox" checked /> Remove <span class="mono">&lt;span&gt;</span> tags</label>
+        <label><input id="optRemoveClassesIds" type="checkbox" checked /> Remove classes & IDs</label>
+        <label><input id="optReplaceSmart" type="checkbox" checked /> Replace smart quotes & ellipsis</label>
+        <label><input id="optReplaceDashes" type="checkbox" checked /> Replace em/en dashes → hyphen</label>
+        <label><input id="optReplaceNbsp" type="checkbox" checked /> Replace NBSP & zero‑width chars</label>
+        <label><input id="optCollapseWs" type="checkbox" checked /> Collapse excess whitespace</label>
+        <label><input id="optPlainText" type="checkbox" /> Output plain text (strip all HTML)</label>
+      </div>
+      <div class="row">
+        <button id="btnClean" class="btn">3) Clean</button>
+        <button id="btnCopy" class="btn secondary">Copy Output</button>
+        <button id="btnDownload" class="btn secondary">Download .html</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- LEFT: OUTPUT PREVIEW -->
+  <section>
+    <h2>4) Cleaned Output (Preview)</h2>
+    <div class="box">
+      <div id="output" class="out" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: OUTPUT SOURCE -->
+  <section>
+    <h2>5) HTML Source</h2>
+    <div class="box">
+      <textarea id="outputSource" class="code" spellcheck="false" placeholder="Cleaned HTML source appears here after ‘Clean’"></textarea>
+    </div>
+  </section>
+</main>
+
+<section>
+  <h2>Serverless Proxy (Optional)</h2>
+  <div class="box">
+    <div class="small">Deploy one of the proxy snippets below to Vercel / Cloudflare and paste its URL in the “Proxy endpoint” field above.</div>
+    <details>
+      <summary><b>Vercel: <code>/api/fetch-doc.js</code></b></summary>
+      <pre class="code" style="white-space:pre-wrap">
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+
+  const url = req.query.url || '';
+  const match = url.match(/\/document\/d\/([a-zA-Z0-9-_]+)/);
+  const id = req.query.id || (match ? match[1] : '');
+
+  if (!id) return res.status(400).send('Missing doc id or url');
+  const exportUrl = `https://docs.google.com/document/d/${id}/export?format=html`;
+
+  const r = await fetch(exportUrl, { headers: { 'User-Agent': 'cleaner' } });
+  if (!r.ok) return res.status(r.status).send('Fetch failed');
+  const html = await r.text();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(html);
+}
+      </pre>
+    </details>
+
+    <details>
+      <summary><b>Cloudflare Worker</b></summary>
+      <pre class="code" style="white-space:pre-wrap">
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const docUrl = url.searchParams.get('url') || '';
+    const match = docUrl.match(/\/document\/d\/([a-zA-Z0-9-_]+)/);
+    const id = url.searchParams.get('id') || (match ? match[1] : '');
+
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type'
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+    if (!id) return new Response('Missing doc id or url', { status: 400, headers: cors });
+
+    const exportUrl = `https://docs.google.com/document/d/${id}/export?format=html`;
+    const resp = await fetch(exportUrl, { headers: { 'User-Agent': 'cleaner' } });
+    const body = await resp.text();
+    return new Response(body, { status: resp.status, headers: { ...cors, 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+}
+      </pre>
+    </details>
+  </div>
+</section>
+
+<script>
+(function(){
+  const el = sel => document.querySelector(sel);
+  const pasteBox = el('#paste');
+  const out = el('#output');
+  const outSrc = el('#outputSource');
+
+  // Options
+  const opt = {
+    stripStyles: el('#optStripStyles'),
+    removeSpans: el('#optRemoveSpans'),
+    removeClassesIds: el('#optRemoveClassesIds'),
+    replaceSmart: el('#optReplaceSmart'),
+    replaceDashes: el('#optReplaceDashes'),
+    replaceNbsp: el('#optReplaceNbsp'),
+    collapseWs: el('#optCollapseWs'),
+    plainText: el('#optPlainText')
+  };
+
+  // Capture real HTML on paste
+  pasteBox.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const html = e.clipboardData.getData('text/html');
+    const text = e.clipboardData.getData('text/plain');
+    // Prefer HTML if present
+    pasteBox.innerHTML = html || text;
+  });
+
+  el('#btnUseSelection').addEventListener('click', () => {
+    // no-op: the paste area content is already the source
+    alert('Using the content in the paste box as input.');
+  });
+
+  el('#btnClear').addEventListener('click', () => {
+    pasteBox.innerHTML = '';
+    out.innerHTML = '';
+    outSrc.value = '';
+  });
+
+  // Fetch via proxy
+  el('#btnFetch').addEventListener('click', async () => {
+    const docUrl = el('#docUrl').value.trim();
+    const proxy = el('#proxyUrl').value.trim();
+    if (!docUrl || !proxy) { alert('Enter both Doc URL and Proxy Endpoint.'); return; }
+    try {
+      const url = new URL(proxy);
+      url.searchParams.set('url', docUrl);
+      const r = await fetch(url.toString(), { mode: 'cors' });
+      if (!r.ok) throw new Error('Proxy fetch failed: ' + r.status);
+      const html = await r.text();
+      pasteBox.innerHTML = html;
+      alert('Fetched. Review in the paste area, then click “Clean”.');
+    } catch (err) {
+      console.error(err);
+      alert('Fetch error: ' + err.message);
+    }
+  });
+
+  // Core cleaning
+  function cleanHtmlString(inputHtml, options) {
+    // Parse
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(inputHtml, 'text/html');
+
+    // 0) Remove head cruft entirely
+    if (doc.head) doc.head.innerHTML = '';
+
+    // 1) Promote formatting FROM span styles → semantic tags
+    promoteFormattingFromSpans(doc.body);
+
+    // 2) Remove comments, style/script/meta/link tags
+    removeBySelector(doc.body, ['style','script','meta','link','o\\:p']);
+
+    // 3) Sanitization pass: whitelist tags & strip attributes
+    const allowed = new Set(['p','br','h1','h2','h3','h4','h5','h6',
+      'ul','ol','li','blockquote','pre','code','hr',
+      'table','thead','tbody','tr','th','td',
+      'a','b','strong','i','em','u']);
+    sanitizeTree(doc.body, allowed, options);
+
+    // 4) Replace smart punctuation, dashes, nbsp/zero-width in text nodes
+    walkTextNodes(doc.body, (txt) => {
+      let s = txt.nodeValue;
+
+      if (options.replaceNbsp) {
+        // NBSP and zero-width characters
+        s = s.replace(/\u00A0/g, ' ')
+             .replace(/[\u200B\u200C\u200D\u200E\u200F\uFEFF]/g, '');
+      }
+
+      if (options.replaceSmart) {
+        // smart quotes
+        s = s.replace(/[\u2018\u2019]/g, "'")
+             .replace(/[\u201C\u201D]/g, '"')
+             .replace(/\u2026/g, '...');
+      }
+
+      if (options.replaceDashes) {
+        // em dash, en dash -> hyphen
+        s = s.replace(/\u2014/g, '-') // em dash —
+             .replace(/\u2013/g, '-'); // en dash –
+      }
+
+      if (options.collapseWs) {
+        // collapse runs of spaces but preserve single spaces
+        s = s.replace(/[ \t]{2,}/g, ' ');
+      }
+
+      txt.nodeValue = s;
+    });
+
+    // 5) Remove span tags if requested (after promotion)
+    if (options.removeSpans) unwrapAll(doc.body, 'span');
+
+    // 6) Output
+    if (options.plainText) {
+      return escapeHtml(doc.body.textContent || '');
+    } else {
+      // Serialize only body children (avoid <html><body> wrappers)
+      const frag = Array.from(doc.body.childNodes).map(n => nodeToHtml(n)).join('');
+      return frag;
+    }
+  }
+
+  // Helpers
+
+  function removeBySelector(root, selectors) {
+    selectors.forEach(sel => root.querySelectorAll(sel).forEach(n => n.remove()));
+  }
+
+  function walkTextNodes(root, fn) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(fn);
+  }
+
+  function unwrapAll(root, tagName) {
+    root.querySelectorAll(tagName).forEach(el => {
+      while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+      el.remove();
+    });
+  }
+
+  function promoteFormattingFromSpans(root) {
+    const spans = Array.from(root.querySelectorAll('span[style]'));
+    spans.forEach(span => {
+      const s = (span.getAttribute('style') || '').toLowerCase();
+
+      const applyBold = /font-weight\s*:\s*(bold|bolder|[7-9]00)/.test(s);
+      const applyItalic = /font-style\s*:\s*italic/.test(s);
+      // underline can be in text-decoration or text-decoration-line
+      const applyUnderline = /text-decoration[^;]*underline/.test(s) ||
+                             /text-decoration-line\s*:\s*underline/.test(s);
+
+      if (applyBold || applyItalic || applyUnderline) {
+        // Build nested wrappers in deterministic order: <strong><em><u>...</u></em></strong>
+        let nodes = Array.from(span.childNodes);
+        if (applyUnderline) nodes = [wrapNodes(nodes, 'u')];
+        if (applyItalic)   nodes = [wrapNodes(nodes, 'em')];
+        if (applyBold)     nodes = [wrapNodes(nodes, 'strong')];
+        // Replace span with the wrapped content
+        nodes.forEach(node => span.parentNode.insertBefore(node, span));
+        span.remove();
+      }
+    });
+  }
+
+  function wrapNodes(nodes, tagName) {
+    const el = document.createElement(tagName);
+    nodes.forEach(n => el.appendChild(n));
+    return el;
+  }
+
+  function sanitizeTree(root, allowedTags, options) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, null);
+    const toRemove = [];
+    while (walker.nextNode()) {
+      const el = walker.currentNode;
+
+      // Drop disallowed tags entirely (keep their text content by unwrapping)
+      if (!allowedTags.has(el.tagName.toLowerCase())) {
+        if (el.tagName.toLowerCase() === 'span') {
+          // spans handled later via unwrap (so skip removal here)
+        } else {
+          // unwrap: move children up, then mark for removal
+          const parent = el.parentNode;
+          while (el.firstChild) parent.insertBefore(el.firstChild, el);
+          toRemove.push(el);
+          continue;
+        }
+      }
+
+      // Strip attributes depending on tag
+      const tag = el.tagName.toLowerCase();
+
+      // Remove classes & ids if requested
+      if (options.removeClassesIds) {
+        el.removeAttribute('class');
+        el.removeAttribute('id');
+      }
+
+      // Strip inline styles if requested
+      if (options.stripStyles) {
+        // Except we already promoted b/i/u above; so now it's safe to remove all style attrs
+        el.removeAttribute('style');
+      }
+
+      // Remove event handlers and data-*, aria-* attributes
+      Array.from(el.attributes).forEach(attr => {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith('on') || name.startsWith('data-') || name.startsWith('aria-')) {
+          el.removeAttribute(attr.name);
+        }
+      });
+
+      // Tag-specific attribute allowlist
+      const keepAttrs = {
+        'a': new Set(['href','title','rel','target']),
+        'img': new Set(['src','alt']),
+        'th': new Set(['colspan','rowspan','scope']),
+        'td': new Set(['colspan','rowspan'])
+      };
+
+      const allowedAttrs = keepAttrs[tag] || new Set();
+
+      // Remove everything except allowlist
+      Array.from(el.attributes).forEach(attr => {
+        const name = attr.name.toLowerCase();
+        if (!allowedAttrs.has(name)) el.removeAttribute(attr.name);
+      });
+
+      // Sanitize href
+      if (tag === 'a') {
+        const href = el.getAttribute('href') || '';
+        if (!isSafeUrl(href)) el.removeAttribute('href');
+        else {
+          // enforce rel for security if target=_blank
+          if (el.getAttribute('target') === '_blank') {
+            el.setAttribute('rel','noopener noreferrer');
+          }
+        }
+      }
+    }
+    toRemove.forEach(n => n.remove());
+  }
+
+  function isSafeUrl(u) {
+    try {
+      const s = u.trim().toLowerCase();
+      if (s.startsWith('javascript:') || s.startsWith('data:')) return false;
+      return true;
+    } catch { return false; }
+  }
+
+  function nodeToHtml(node) {
+    const div = document.createElement('div');
+    div.appendChild(node.cloneNode(true));
+    return div.innerHTML;
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // Clean button
+  el('#btnClean').addEventListener('click', () => {
+    const html = pasteBox.innerHTML || '';
+    const cleaned = cleanHtmlString(html, {
+      stripStyles: opt.stripStyles.checked,
+      removeSpans: opt.removeSpans.checked,
+      removeClassesIds: opt.removeClassesIds.checked,
+      replaceSmart: opt.replaceSmart.checked,
+      replaceDashes: opt.replaceDashes.checked,
+      replaceNbsp: opt.replaceNbsp.checked,
+      collapseWs: opt.collapseWs.checked,
+      plainText: opt.plainText.checked
+    });
+
+    if (opt.plainText.checked) {
+      out.textContent = cleaned;  // show as text
+      outSrc.value = cleaned;
+    } else {
+      out.innerHTML = cleaned;
+      outSrc.value = cleaned;
+    }
+  });
+
+  // Copy button
+  el('#btnCopy').addEventListener('click', async () => {
+    const src = outSrc.value;
+    if (!src) return alert('Nothing to copy. Click “Clean” first.');
+    try {
+      await navigator.clipboard.writeText(src);
+      alert('Copied!');
+    } catch {
+      // fallback: select textarea
+      outSrc.select(); document.execCommand('copy');
+      alert('Copied (fallback)!');
+    }
+  });
+
+  // Download button
+  el('#btnDownload').addEventListener('click', () => {
+    const src = outSrc.value;
+    if (!src) return alert('Nothing to download. Click “Clean” first.');
+    const blob = new Blob([src], {type: 'text/html;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cleaned.html';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2500);
+  });
+
+})();
+</script>
+</body>
+</html>
